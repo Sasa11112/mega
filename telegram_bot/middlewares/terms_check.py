@@ -280,32 +280,10 @@ class TermsCheckMiddleware(BaseMiddleware):
                 time.time() + _USER_STATUS_TTL,
             )
 
-        # 🛡️ الكابتشا أولاً للمستخدم الجديد: قبل الاشتراك الإجباري وقبل الشروط.
-        # الترتيب: كابتشا ← اشتراك إجباري ← شروط ← إنشاء حساب iChancy.
-        if (not db_user or not db_user.get('terms_accepted')) and not is_captcha_solved(telegram_id):
-            if isinstance(event, Message) and event.text and event.text.startswith(_CAPTCHA_PASS_COMMANDS):
-                return await handler(event, data)
-            if isinstance(event, CallbackQuery) and event.data in _CAPTCHA_PASS_CALLBACKS:
-                return await handler(event, data)
-            await _run_captcha_gate(event, data, telegram_id)
-            return
+        # تم تعطيل الكابتشا والاشتراك الإجباري.
+        # تبقى موافقة المستخدم على شروط الاستخدام مطلوبة كما كانت.
 
-        # Force subscription is checked before terms and database work.
-        # The verification callback itself must reach its handler.
-        if getattr(settings, 'FORCE_SUBSCRIPTION_CHAT_ID', '').strip():
-            if not (isinstance(event, CallbackQuery) and event.data == 'force_sub_check'):
-                bot = data.get('bot') or getattr(event, 'bot', None)
-                if bot and not await is_force_subscribed(bot, user.id):
-                    prompt = get_force_subscription_text()
-                    keyboard = get_force_subscription_keyboard()
-                    if isinstance(event, Message):
-                        await event.answer(prompt, reply_markup=keyboard, parse_mode='HTML')
-                    elif isinstance(event, CallbackQuery):
-                        await event.message.answer(prompt, reply_markup=keyboard, parse_mode='HTML')
-                        await event.answer('📢 اشترك بالقناة، ثم اضغط «تحقق من الاشتراك».', show_alert=True)
-                    return
-
-        # إنشاء سجل المستخدم بعد اجتياز فحص الحظر والاشتراك.
+        # إنشاء سجل المستخدم بعد فحص الحظر.
         if not db_user:
             await asyncio.to_thread(repo.create_user, telegram_id, username)
             db_user = await asyncio.to_thread(repo.get_user, telegram_id)
