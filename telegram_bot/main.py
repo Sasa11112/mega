@@ -1173,18 +1173,21 @@ def _verify_telegram_init_data(init_data_raw):
             logger.warning("🔐 Mini App initData hash mismatch — possible forgery attempt rejected.")
             return None
 
-        # فحص إضافي: منع إعادة استخدام الطلبات القديمة (replay attack)
-        # نرفض أي طلب أقدم من 24 ساعة
+        # Reject missing, malformed, future-dated, or stale Telegram initData.
+        # A short validity window reduces replay risk for privileged Mini App actions.
         auth_date_str = parsed.get('auth_date', [None])[0]
-        if auth_date_str:
-            try:
-                auth_date = int(auth_date_str)
-                if abs(time.time() - auth_date) > 86400:  # 24 ساعة
-                    logger.warning(f"🔐 Mini App initData expired (auth_date={auth_date}) — rejected.")
-                    return None
-            except (ValueError, TypeError):
-                logger.warning("🔐 Invalid auth_date in Mini App initData — rejected.")
+        if not auth_date_str:
+            logger.warning("Mini App initData missing auth_date — rejected.")
+            return None
+        try:
+            auth_date = int(auth_date_str)
+            age_seconds = time.time() - auth_date
+            if age_seconds < -60 or age_seconds > 900:
+                logger.warning("Mini App initData expired or future-dated — rejected.")
                 return None
+        except (ValueError, TypeError):
+            logger.warning("Invalid auth_date in Mini App initData — rejected.")
+            return None
 
         # استخراج بيانات المستخدم من الحقل user (JSON)
         user_json = parsed.get('user', [None])[0]
