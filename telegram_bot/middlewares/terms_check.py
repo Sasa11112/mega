@@ -8,14 +8,6 @@ from typing import Callable, Dict, Any, Awaitable
 import database.repository as repo
 from config import settings
 from telegram_bot.keyboards.premium import premium_button, PREMIUM_EMOJI
-from telegram_bot.middlewares.captcha import (
-    is_captcha_solved,
-    captcha_needs_refresh,
-    start_captcha,
-    is_captcha_locked,
-    verify_captcha,
-    regenerate_captcha,
-)
 from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 from telegram_bot.phone_verification import is_own_contact, normalize_contact_phone
 
@@ -280,10 +272,10 @@ class TermsCheckMiddleware(BaseMiddleware):
                 time.time() + _USER_STATUS_TTL,
             )
 
-        # تم تعطيل الكابتشا والاشتراك الإجباري.
-        # تبقى موافقة المستخدم على شروط الاستخدام مطلوبة كما كانت.
+                # Captcha and forced-subscription gates are intentionally disabled.
+        # Keep account creation, ban checks, optional phone handling and terms acceptance.
 
-        # إنشاء سجل المستخدم بعد فحص الحظر.
+        # إنشاء سجل المستخدم بعد اجتياز فحص الحظر والاشتراك.
         if not db_user:
             await asyncio.to_thread(repo.create_user, telegram_id, username)
             db_user = await asyncio.to_thread(repo.get_user, telegram_id)
