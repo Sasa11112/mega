@@ -14,8 +14,6 @@ import database.repository as repo
 from telegram_bot.keyboards.inline import (
     get_main_menu_keyboard,
     get_terms_keyboard,
-    get_captcha_keyboard,
-    get_captcha_revealed_keyboard,
 )
 from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 from telegram_bot.middlewares.terms_check import (
@@ -493,7 +491,7 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
         await asyncio.to_thread(repo.create_user, telegram_id, message.from_user.username)
         user = await asyncio.to_thread(repo.get_user, telegram_id)
 
-    # المستخدم العادي يوافق على شروط الاستخدام فقط؛ لا كابتشا ولا اشتراك إجباري.
+    # المستخدم العادي لا يرى القائمة الرئيسية قبل قبول الشروط
     if not is_admin_user(user_id) and user and not user.get('terms_accepted'):
         await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode="HTML")
         return
@@ -571,8 +569,6 @@ async def delete_confirm_callback(callback: CallbackQuery):
     from telegram_bot.middlewares.terms_check import invalidate_terms_cache, invalidate_user_status_cache
     invalidate_terms_cache(telegram_id)
     invalidate_user_status_cache(telegram_id)
-    from telegram_bot.middlewares.captcha import clear_captcha
-    clear_captcha(telegram_id)
     await send_game_log_message(
         callback.bot,
         "🧹 <b>حذف حساب المستخدم من البوت</b>\n"
@@ -620,24 +616,6 @@ async def handle_web_app_data(message: Message):
             await show_main_menu(message, telegram_id, edit=False)
         else:
             await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode="HTML")
-
-
-# ================================================================
-# ✔️ كابتشا — إظهار الكود، كود جديد، والتحقق من إدخال المستخدم
-# ================================================================
-
-@router.callback_query(F.data.in_({"captcha_refresh", "captcha_reveal"}))
-async def captcha_refresh_callback(callback: CallbackQuery):
-    """زر 🔄 صورة جديدة (وأزرار الإظهار القديمة تعمل بنفس الطريقة)."""
-    telegram_id = str(callback.from_user.id)
-    from telegram_bot import captcha_ui
-    from telegram_bot.middlewares.captcha import is_captcha_solved
-
-    if is_captcha_solved(telegram_id):
-        await callback.answer("✅ تم التحقق مسبقاً، كمّل الخطوات.", show_alert=True)
-        return
-    await captcha_ui.refresh_captcha_message(callback.message, telegram_id)
-    await callback.answer("🔄 صورة جديدة جاهزة.")
 
 
 # ================================================================
