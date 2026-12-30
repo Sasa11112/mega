@@ -493,15 +493,8 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
         await asyncio.to_thread(repo.create_user, telegram_id, message.from_user.username)
         user = await asyncio.to_thread(repo.get_user, telegram_id)
 
-    # المستخدم العادي لا يرى القائمة الرئيسية قبل قبول الشروط
+    # المستخدم العادي يوافق على شروط الاستخدام فقط؛ لا كابتشا ولا اشتراك إجباري.
     if not is_admin_user(user_id) and user and not user.get('terms_accepted'):
-        # ─── الكابتشا أولاً: كابتشا ← اشتراك إجباري ← شروط ← إنشاء حساب ───
-        from telegram_bot.middlewares.captcha import is_captcha_solved as _captcha_solved
-        if not _captcha_solved(telegram_id):
-            from telegram_bot import captcha_ui
-            await captcha_ui.send_captcha(message.bot, message.chat.id, telegram_id)
-            return
-        # الكابتشا محلول → اعرض الشروط
         await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode="HTML")
         return
 
