@@ -36,9 +36,11 @@ BACKUP_CHANNEL_ID = os.getenv('BACKUP_CHANNEL_ID', '-1006066131806')
 CONTEST_CHANNEL_ID = os.getenv('CONTEST_CHANNEL_ID')
 
 # الاشتراك الإجباري بالقناة. القناة العامة يمكن فحصها عبر اسم المستخدم مباشرة.
+# الاشتراك الإجباري معطّل افتراضياً.
+# لتفعيله لاحقاً، ضع FORCE_SUBSCRIPTION_CHAT_ID في متغيرات البيئة.
 FORCE_SUBSCRIPTION_CHAT_ID = os.getenv(
-    'FORCE_SUBSCRIPTION_CHAT_ID', '@Mega_1Mega'
-).strip() or '@Mega_1Mega'
+    'FORCE_SUBSCRIPTION_CHAT_ID', ''
+).strip()
 FORCE_SUBSCRIPTION_INVITE_URL = os.getenv(
     'FORCE_SUBSCRIPTION_INVITE_URL',
     'https://t.me/Mega_1Mega'
