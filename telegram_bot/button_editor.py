@@ -109,9 +109,43 @@ def get_button_override(base_key: str | None) -> dict:
     return value
 
 
+def _has_inline_action(button) -> bool:
+    """Return True only when an inline button has a Telegram-supported action."""
+    action_fields = (
+        "callback_data",
+        "url",
+        "web_app",
+        "login_url",
+        "switch_inline_query",
+        "switch_inline_query_current_chat",
+        "switch_inline_query_chosen_chat",
+        "callback_game",
+        "pay",
+        "copy_text",
+    )
+    return any(bool(getattr(button, field, None)) for field in action_fields)
+
+
 def make_keyboard_markup(inline_keyboard, **kwargs):
-    """Aiogram-compatible InlineKeyboardMarkup factory with live layout support."""
-    rows = [list(row) for row in (inline_keyboard or [])]
+    """Aiogram-compatible InlineKeyboardMarkup factory with live layout support.
+
+    Invalid text-only buttons are filtered before the markup is sent to Telegram.
+    Valid buttons and the live editor layout are otherwise preserved.
+    """
+    rows = []
+    for row in (inline_keyboard or []):
+        valid_row = []
+        for button in row:
+            if not _has_inline_action(button):
+                logger.error(
+                    "Skipped invalid inline button without a Telegram action: %s",
+                    getattr(button, "text", "UNKNOWN"),
+                )
+                continue
+            valid_row.append(button)
+        if valid_row:
+            rows.append(valid_row)
+
     all_keys: list[str] = []
     editable = True
 
