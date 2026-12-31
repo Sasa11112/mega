@@ -137,7 +137,7 @@ def make_keyboard_markup(inline_keyboard, **kwargs):
         valid_row = []
         for button in row:
             if not _has_inline_action(button):
-                logger.error(
+                logger.warning(
                     "Skipped invalid inline button without a Telegram action: %s",
                     getattr(button, "text", "UNKNOWN"),
                 )
@@ -495,7 +495,7 @@ def seed_common_catalog() -> None:
     """Register the most-used menus without sending messages or changing data."""
     try:
         from telegram_bot.keyboards.inline import (
-            get_terms_keyboard, get_captcha_keyboard, get_main_menu_keyboard,
+            get_terms_keyboard, get_main_menu_keyboard,
             get_ichancy_submenu, get_deposit_followup_keyboard,
         )
         from telegram_bot.handlers.admin import get_admin_keyboard, get_admin_dashboard_keyboard
@@ -503,7 +503,6 @@ def seed_common_catalog() -> None:
         builders = (
             get_terms_keyboard,
             get_deposit_followup_keyboard,
-            get_captcha_keyboard,
             lambda: get_main_menu_keyboard(False),
             lambda: get_main_menu_keyboard(True),
             lambda: get_ichancy_submenu(False),
