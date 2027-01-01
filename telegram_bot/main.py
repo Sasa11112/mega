@@ -63,7 +63,10 @@ from telegram_bot.exchange_rates import refresh_usd_rates_from_sptoday
 from telegram_bot.game_logs import format_game_daily_report, send_game_log_message
 from telegram_bot.daily_reports import next_syria_midnight, report_period
 
-RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "https://mega-production-17325e46.up.railway.app/")
+RENDER_EXTERNAL_URL = os.getenv(
+    "RENDER_EXTERNAL_URL",
+    "https://mega-production-17325e46.up.railway.app"
+).strip().rstrip("/")
 WEBHOOK_PATH = "/webhook"
 WEBHOOK_URL = f"{RENDER_EXTERNAL_URL}{WEBHOOK_PATH}"
 WEBAPP_HOST = "0.0.0.0"
