@@ -48,14 +48,6 @@ Build Command: pip install -r requirements.txt
 Start Command: python telegram_bot/main.py
 ```
 
-في إعداد **Health Check Path** داخل Render استخدم:
-
-```text
-/healthz
-```
-
-هذا المسار يفحص أن عملية البوت تعمل فقط، ولا يستعلم من Neon؛ لذلك لن يؤدي انقطاع قاعدة البيانات المؤقت وحده إلى إعادة تشغيل الخدمة بشكل متكرر.
-
 Render سيعطيك رابطاً مثل:
 
 ```text

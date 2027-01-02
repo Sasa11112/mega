@@ -63,13 +63,19 @@ from telegram_bot.exchange_rates import refresh_usd_rates_from_sptoday
 from telegram_bot.game_logs import format_game_daily_report, send_game_log_message
 from telegram_bot.daily_reports import next_syria_midnight, report_period
 
-# Public base URL for the active deployment (Fly.io: https://<app-name>.fly.dev).
-# settings.PUBLIC_APP_URL preserves compatibility with existing Render/Railway envs.
-PUBLIC_APP_URL = str(getattr(settings, "PUBLIC_APP_URL", "") or "").strip().rstrip("/")
-if not PUBLIC_APP_URL:
-    raise RuntimeError("PUBLIC_APP_URL must be set to the public HTTPS service URL")
+# Cloud Run: PUBLIC_APP_URL is the canonical public HTTPS service URL.
+# Keep legacy platform variables as fallbacks for existing deployments.
+PUBLIC_APP_URL = (
+    os.getenv("PUBLIC_APP_URL", "").strip().rstrip("/")
+    or os.getenv("CLOUD_RUN_SERVICE_URL", "").strip().rstrip("/")
+    or os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    or os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip().rstrip("/")
+)
+if PUBLIC_APP_URL and not PUBLIC_APP_URL.startswith(("http://", "https://")):
+    PUBLIC_APP_URL = f"https://{PUBLIC_APP_URL}"
 WEBHOOK_PATH = "/webhook"
-WEBHOOK_URL = f"{PUBLIC_APP_URL}{WEBHOOK_PATH}"
+WEBHOOK_URL = f"{PUBLIC_APP_URL}{WEBHOOK_PATH}" if PUBLIC_APP_URL else ""
+WEBHOOK_SECRET_TOKEN = os.getenv("WEBHOOK_SECRET_TOKEN", "").strip()
 WEBAPP_HOST = "0.0.0.0"
 WEBAPP_PORT = int(os.getenv("PORT", 8080))
 
@@ -167,11 +173,13 @@ async def official_api_watchdog_task(bot: Bot):
         try:
             admin_balance = None
             try:
+                if not WEBHOOK_URL:
+                    raise RuntimeError("PUBLIC_APP_URL is not set; webhook check skipped")
                 webhook_info = await bot.get_webhook_info()
                 if not webhook_info.url:
                     logger.warning("🚧 Watchdog: Webhook is missing! Re-setting...")
-                    # Preserve Telegram's pending updates during recovery.
-                    await bot.set_webhook(WEBHOOK_URL, drop_pending_updates=False)
+                    await bot.delete_webhook(drop_pending_updates=True)
+                    await bot.set_webhook(WEBHOOK_URL)
                     logger.info("✔️ Watchdog: Webhook re-set.")
             except Exception as e:
                 logger.error(f"Watchdog webhook check error: {e}")
@@ -241,9 +249,12 @@ async def official_api_watchdog_task(bot: Bot):
 async def ensure_webhook(bot: Bot):
     """تنتظر 15 ثانية ثم تحاول تعيين الويبهوك لأول مرة."""
     await asyncio.sleep(15)
+    if not WEBHOOK_URL:
+        logger.warning("PUBLIC_APP_URL is not set; skipping initial Telegram webhook setup.")
+        return
     try:
-        # setWebhook replaces the URL; do not delete the webhook or pending updates.
-        await bot.set_webhook(WEBHOOK_URL, drop_pending_updates=False)
+        await bot.delete_webhook(drop_pending_updates=True)
+        await bot.set_webhook(WEBHOOK_URL)
         logger.info(f"🧭 Initial webhook set to {WEBHOOK_URL}")
         webhook_info = await bot.get_webhook_info()
         if webhook_info.url == WEBHOOK_URL:
@@ -4037,16 +4048,15 @@ def main():
         dispatcher=dp,
         bot=bot,
         handle_in_background=True,
+        secret_token=WEBHOOK_SECRET_TOKEN or None,
     )
     webhook_requests_handler.register(app, path=WEBHOOK_PATH)
 
     async def health_check(request):
-        # Lightweight liveness probe for Render. Keep this independent of Neon
-        # so a temporary database outage does not cause the process to restart.
-        return web.json_response({"status": "ok", "service": "mega-bot"})
+        return web.Response(text="Mega Alive")
 
     app.router.add_get("/", health_check)
-    app.router.add_get("/healthz", health_check)
+    app.router.add_get("/health", health_check)
     app.router.add_post("/oxapay/webhook", oxapay_webhook_handler)
     # 🌟 مسارات Mini App
     app.router.add_get("/dashboard", serve_dashboard_html)

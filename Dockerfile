@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Cloud Run container for Caesar_Bot
+FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -6,17 +7,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Runtime utilities for TLS/CA validation and PostgreSQL client compatibility.
+# Pillow and any native Python dependencies can use prebuilt wheels.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt ./requirements.txt
-RUN python -m pip install --upgrade pip \
-    && pip install -r requirements.txt
+COPY requirements.txt ./
+RUN python -m pip install --upgrade pip && pip install -r requirements.txt
 
 COPY . .
 
-EXPOSE 8080
-
+# Cloud Run injects PORT; application binds to 0.0.0.0.
 CMD ["python", "telegram_bot/main.py"]
