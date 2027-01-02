@@ -1,27 +1,30 @@
-# fly.toml app configuration file generated for mega on 2027-01-02T02:30:10Z
-#
-# See https://docs.fly.io/reference/configuration for information about how to use this file.
-#
-
-app = 'mega'
-primary_region = 'fra'
-console_command = 'python telegram_bot/main.py'
+# Replace the app name with a globally unique Fly.io app name before launch.
+app = "mega-bot-change-me"
+primary_region = "fra"
 
 [build]
-  builder = 'paketobuildpacks/builder:base'
+  dockerfile = "Dockerfile"
 
 [env]
-  PORT = '8080'
+  PORT = "8080"
+  PYTHONUNBUFFERED = "1"
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = 'off'
-  auto_start_machines = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
   min_machines_running = 1
-  processes = ['app']
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
 
 [[vm]]
-  memory = '1gb'
-  cpu_kind = 'shared'
+  cpu_kind = "shared"
   cpus = 1
+  memory = "512mb"
+  size = "shared-cpu-1x"

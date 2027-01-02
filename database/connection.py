@@ -43,8 +43,14 @@ class DatabaseManager:
                         # minconn=0 يتيح لقاعدة البيانات الدخول في وضع السكون (Sleep) عند الخمول
                         # Use a small but useful pool for concurrent webhook/API
                         # requests. It remains configurable through Render.
-                        minconn = int(getattr(settings, 'DB_POOL_MINCONN', 0) or 0)
                         maxconn = max(2, int(getattr(settings, 'DB_POOL_MAXCONN', 5) or 5))
+                        configured_minconn = max(0, int(getattr(settings, 'DB_POOL_MINCONN', 0) or 0))
+                        minconn = min(configured_minconn, maxconn)
+                        if minconn != configured_minconn:
+                            logger.warning(
+                                "DB_POOL_MINCONN (%s) exceeds DB_POOL_MAXCONN (%s); clamped to maxconn.",
+                                configured_minconn, maxconn,
+                            )
                         cls._pool = pool.ThreadedConnectionPool(
                             minconn=minconn,
                             maxconn=maxconn,
@@ -142,88 +148,106 @@ class DatabaseManager:
 
     @classmethod
     def execute_query(cls, query, params=None, fetch=None):
+        """Execute one SQL statement exactly once.
+
+        Connection acquisition may retry before a statement is sent. Once
+        cursor.execute() has started, however, a network failure can leave the
+        commit outcome unknown. Retrying arbitrary SQL here could double-credit
+        balances or repeat another non-idempotent write, so query execution is
+        deliberately never retried automatically.
+        """
         conn = None
         cursor = None
-        result = None
-        retry_count = 0
         started_at = time.perf_counter()
-        while retry_count < 3:
-            conn = None
-            cursor = None
-            try:
-                conn = cls.get_connection()
-                cursor = conn.cursor()
-                cursor.execute(query, params or ())
+        try:
+            conn = cls.get_connection()
+            cursor = conn.cursor()
+            cursor.execute(query, params or ())
 
-                if fetch == 'one':
-                    result = cursor.fetchone()
-                elif fetch == 'all':
-                    result = cursor.fetchall()
+            if fetch == 'one':
+                result = cursor.fetchone()
+            elif fetch == 'all':
+                result = cursor.fetchall()
+            else:
+                result = None
 
-                conn.commit()
-                cls._last_activity = time.time()
-                break
-            except (psycopg2.OperationalError, psycopg2.InterfaceError) as conn_err:
-                logger.warning(f"Database connection lost: {conn_err}. Discarding only the failed connection and retrying...")
+            conn.commit()
+            cls._last_activity = time.time()
+            return result
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            # The server may have committed even if the client lost the reply.
+            # Discard this connection and propagate the ambiguous outcome.
+            if conn:
                 cls.discard_connection(conn)
                 conn = None
-                retry_count += 1
-                time.sleep(0.5)
-            except Exception as e:
-                if conn:
+            raise
+        except Exception as exc:
+            if conn:
+                try:
                     conn.rollback()
-                logger.error(f"Database query execution error: {e}\nQuery: {query}")
-                raise e
-            finally:
-                if cursor:
+                except Exception:
+                    cls.discard_connection(conn)
+                    conn = None
+            query_label = " ".join(str(query).strip().split()[:5])
+            logger.error("Database query failed (%s): %s", query_label, type(exc).__name__)
+            raise
+        finally:
+            if cursor:
+                try:
                     cursor.close()
-                if conn:
-                    cls.put_connection(conn)
-        cls._log_slow_query(query, started_at)
-        return result
+                except Exception:
+                    pass
+            if conn:
+                cls.put_connection(conn)
+            cls._log_slow_query(query, started_at)
 
     @classmethod
     def execute_query_dict(cls, query, params=None, fetch=None):
+        """Dictionary-cursor variant of execute_query; never replay a query."""
         conn = None
         cursor = None
-        result = None
-        retry_count = 0
         started_at = time.perf_counter()
-        while retry_count < 3:
-            conn = None
-            cursor = None
-            try:
-                conn = cls.get_connection()
-                from psycopg2.extras import RealDictCursor
-                cursor = conn.cursor(cursor_factory=RealDictCursor)
-                cursor.execute(query, params or ())
+        try:
+            conn = cls.get_connection()
+            from psycopg2.extras import RealDictCursor
+            cursor = conn.cursor(cursor_factory=RealDictCursor)
+            cursor.execute(query, params or ())
 
-                if fetch == 'one':
-                    result = cursor.fetchone()
-                elif fetch == 'all':
-                    result = cursor.fetchall()
+            if fetch == 'one':
+                result = cursor.fetchone()
+            elif fetch == 'all':
+                result = cursor.fetchall()
+            else:
+                result = None
 
-                conn.commit()
-                cls._last_activity = time.time()
-                break
-            except (psycopg2.OperationalError, psycopg2.InterfaceError) as conn_err:
-                logger.warning(f"Database connection lost: {conn_err}. Discarding only the failed connection and retrying...")
+            conn.commit()
+            cls._last_activity = time.time()
+            return result
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            # Do not retry: write commit status may be unknown after a disconnect.
+            if conn:
                 cls.discard_connection(conn)
                 conn = None
-                retry_count += 1
-                time.sleep(0.5)
-            except Exception as e:
-                if conn:
+            raise
+        except Exception as exc:
+            if conn:
+                try:
                     conn.rollback()
-                logger.error(f"Database query execution error: {e}")
-                raise e
-            finally:
-                if cursor:
+                except Exception:
+                    cls.discard_connection(conn)
+                    conn = None
+            query_label = " ".join(str(query).strip().split()[:5])
+            logger.error("Database query failed (%s): %s", query_label, type(exc).__name__)
+            raise
+        finally:
+            if cursor:
+                try:
                     cursor.close()
-                if conn:
-                    cls.put_connection(conn)
-        cls._log_slow_query(query, started_at)
-        return result
+                except Exception:
+                    pass
+            if conn:
+                cls.put_connection(conn)
+            cls._log_slow_query(query, started_at)
 
     @classmethod
     def _log_slow_query(cls, query, started_at):
